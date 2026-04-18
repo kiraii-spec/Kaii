@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aria's Midnight Ascent</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0a0a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+        }
+        #game-container {
+            position: relative;
+        }
+        .ui-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #FFC0CB;
+            font-size: 14px;
+            text-shadow: 2px 2px 0 #4a004a;
+            pointer-events: none;
+        }
+        .constellation-display {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            color: #fff;
+            font-size: 12px;
+            text-align: right;
+            pointer-events: none;
+        }
+        .constellation-name {
+            color: #FFD700;
+            font-weight: bold;
+        }
+    </style>
+<base target="_blank">
+</head>
+<body>
+    <div id="game-container">
+        <div class="ui-overlay">
+            <div>SCORE: <span id="score">0</span></div>
+            <div>LUSTER: <span id="luster">100</span>%</div>
+            <div>STARS: <span id="stars">0</span></div>
+        </div>
+        <div class="constellation-display">
+            <div class="constellation-name" id="constellation">Little Dipper</div>
+            <div id="progress">500 pts to next</div>
+        </div>
+    </div>
+    <script>
+        // ARIA'S MIDNIGHT ASCENT - p5.js Implementation
+        // Game constants
+        const GAME_WIDTH = 800;
+        const GAME_HEIGHT = 450;
+        const GRAVITY = 0.6;
+        const JUMP_FORCE = -11;
+        const MOVE_SPEED = 4;
+        const COYOTE_FRAMES = 5;
+
+        // Palette
+        const PALETTE = {
+            pink: '#FFC0CB',
+            lightBrown: '#D2B48C',
+            white: '#FFFFFF',
+            silver: '#C0C0C0',
+            navy: '#0a0a2e',
+            purple: '#2d1b4e',
+            gold: '#FFD700',
+            star: '#FFFACD'
+        };
+
+        // Game state
+        let aria;
+        let platforms = [];
+        let hazards = [];
+        let blocks = [];
+        let collectibles = [];
+        let stars = [];
+        let darkness;
+        let score = 0;
+        let gameState = 'playing'; // playing, gameover, win
+        let constellationProgress = 0;
+        let currentConstellation = 0;
+        let gravityOrbs = false;
+        let nebulaGlow = false;
+        let completionBurst = false;
+        let burstTimer = 0;
+        let audioLayers = 1;
+
+        // Constellation definitions
+        const CONSTELLATIONS = [
+            { name: "Little Dipper", threshold: 500, color: PALETTE.navy },
+            { name: "Orion's Belt", threshold: 1500, color: PALETTE.purple },
+            { name: "The Pegasus", threshold: 3000, color: '#3d2b5e' },
+            { name: "The Phoenix", threshold: 5000, color: '#4d3b6e' },
+            { name: "The Aria", threshold: 10000, color: '#5d4b7e' }
+        ];
+
+        function setup() {
+            let canvas = createCanvas(GAME_WIDTH, GAME_HEIGHT);
+            canvas.parent('game-container');
+            noSmooth(); // Nearest neighbor scaling
+
+            initGame();
+        }
+
+        function initGame() {
+            aria = new Aria();
+            darkness = new Darkness();
+            generateLevel();
+            generateStars();
+        }
+
+        function generateLevel() {
+            platforms = [];
+            hazards = [];
+            blocks = [];
+            collectibles = [];
+
+            // Ground platforms
+            for (let x = 0; x < 5000; x += 200) {
+                let y = random(250, 350);
+                platforms.push(new Platform(x, y, random(100, 200), 20));
+
+                // Add ceiling platforms for gravity orbs
+                if (gravityOrbs && random() > 0.5) {
+                    platforms.push(new Platform(x, 50, random(80, 150), 20));
+                }
+            }
+
+            // Sequence blocks
+            for (let i = 0; i < 20; i++) {
+                let x = random(300, 4800);
+                let y = random(150, 300);
+                blocks.push(new SequenceBlock(x, y, i % 3));
+            }
+
+            // Echo blocks
+            for (let i = 0; i < 10; i++) {
+                let x = random(500, 4500);
+                let y = random(100, 250);
+                blocks.push(new EchoBlock(x, y));
+            }
+
+            // Black hole blocks
+            for (let i = 0; i < 5; i++) {
+                let x = random(1000, 4000);
+                let y = random(150, 300);
+                blocks.push(new BlackHoleBlock(x, y));
+            }
+
+            // Hazards
+            for (let i = 0; i < 30; i++) {
+                let x = random(400, 4800);
+                hazards.push(new ShootingStar(x, random(50, 300)));
+            }
+
+            // Nebula pools
+            for (let i = 0; i < 15; i++) {
+                let x = random(300, 4900);
+                let y = 380;
+                hazards.push(new NebulaPool(x, y));
+            }
+
+            // Comet tails
+            for (let i = 0; i < 10; i++) {
+                let x = random(600, 4500);
+                let y = random(100, 350);
+                hazards.push(new CometTail(x, y));
+            }
+
+            // Star shards
+            for (let i = 0; i < 50; i++) {
+                let x = random(200, 4900);
+                let y = random(100, 350);
+                collectibles.push(new StarShard(x, y));
+            }
+        }
+
+        function generateStars() {
+            stars = [];
+            for (let i = 0; i < 100; i++) {
+                stars.push({
+                    x: random(GAME_WIDTH),
+                    y: random(GAME_HEIGHT),
+                    size: random(1, 3),
+                    twinkle: random(0, TWO_PI),
+                    connected: false
+                });
+            }
+        }
+
+        function draw() {
+            // Dynamic background based on constellation
+            let bgColor = CONSTELLATIONS[currentConstellation].color;
+            background(bgColor);
+
+            // Parallax starfield
+            drawStarfield();
+
+            if (gameState === 'playing') {
+                updateGame();
+            }
+
+            // Camera follow
+            let camX = constrain(aria.x - GAME_WIDTH/3, 0, 5000 - GAME_WIDTH);
+            translate(-camX, 0);
+
+            // Draw constellation connections in background
+            drawConstellationMap(camX);
+
+            // Draw darkness
+            darkness.draw(camX);
+
+            // Draw platforms
+            for (let p of platforms) p.draw();
+
+            // Draw blocks
+            for (let b of blocks) b.draw();
+
+            // Draw collectibles
+            for (let c of collectibles) c.draw();
+
+            // Draw hazards
+            for (let h of hazards) h.draw();
+
+            // Draw Aria
+            aria.draw();
+
+            // Completion burst effect
+            if (completionBurst) {
+                drawCompletionBurst();
+            }
+
+            // Reset transform for UI
+            translate(camX, 0);
+
+            // Draw UI
+            drawUI();
+
+            // Game over / Win screens
+            if (gameState === 'gameover') {
+                drawGameOver();
+            } else if (gameState === 'win') {
+                drawWin();
+            }
+        }
+
+        function drawStarfield() {
+            push();
+            // Parallax layers
+            for (let layer = 0; layer < 3; layer++) {
+                let parallax = (layer + 1) * 0.1;
+                let offsetX = (aria.x * parallax) % GAME_WIDTH;
+
+                for (let i = 0; i < 30; i++) {
+                    let x = (i * 30 + offsetX) % GAME_WIDTH;
+                    let y = (i * 17) % (GAME_HEIGHT - 100);
+                    let size = (3 - layer) * 0.8;
+                    let alpha = 150 + sin(frameCount * 0.05 + i) * 100;
+
+                    fill(255, 255, 200, alpha);
+                    noStroke();
+                    rect(x, y, size, size);
+
+                    // Dithering glow
+                    if (i % 3 === 0) {
+                        fill(255, 255, 200, alpha * 0.3);
+                        rect(x-1, y, size, size);
+                        rect(x+1, y, size, size);
+                        rect(x, y-1, size, size);
+                        rect(x, y+1, size, size);
+                    }
+                }
+            }
+            pop();
+        }
+
+        function drawConstellationMap(camX) {
+            // Draw connected stars based on score
+            let connections = Math.floor(score / 100);
+            let startX = 100;
+            let spacing = 50;
+
+            stroke(PALETTE.gold);
+            strokeWeight(2);
+
+            for (let i = 0; i < connections && i < 50; i++) {
+                let x1 = startX + i * spacing;
+                let y1 = 80 + sin(i * 0.5) * 30;
+                let x2 = startX + (i + 1) * spacing;
+                let y2 = 80 + sin((i + 1) * 0.5) * 30;
+
+                // Check if darkness broke this connection
+                if (darkness.x < x2) {
+                    line(x1, y1, x2, y2);
+
+                    // Star points
+                    fill(PALETTE.star);
+                    noStroke();
+                    rect(x1 - 2, y1 - 2, 4, 4);
+                    rect(x2 - 2, y2 - 2, 4, 4);
+                }
+            }
+        }
+
+        function updateGame() {
+            aria.update();
+            darkness.update();
+
+            // Update hazards
+            for (let h of hazards) h.update();
+
+            // Update blocks
+            for (let b of blocks) b.update();
+
+            // Update collectibles
+            for (let c of collectibles) c.update();
+
+            // Check constellation progress
+            checkConstellationProgress();
+
+            // Completion burst timer
+            if (completionBurst) {
+                burstTimer--;
+                if (burstTimer <= 0) {
+                    completionBurst = false;
+                }
+            }
+
+            // Check win condition
+            if (score >= 10000) {
+                gameState = 'win';
+            }
+
+            // Check game over
+            if (aria.y > GAME_HEIGHT + 50 || darkness.x > aria.x - 10) {
+                gameState = 'gameover';
+            }
+
+            // Update UI
+            document.getElementById('score').textContent = Math.floor(score);
+            document.getElementById('luster').textContent = Math.floor(aria.luster);
+            document.getElementById('stars').textContent = aria.starShards;
+        }
+
+        function checkConstellationProgress() {
+            let prevConstellation = currentConstellation;
+
+            for (let i = 0; i < CONSTELLATIONS.length; i++) {
+                if (score >= CONSTELLATIONS[i].threshold) {
+                    currentConstellation = i;
+                }
+            }
+
+            // Trigger completion burst on new constellation
+            if (currentConstellation > prevConstellation) {
+                completionBurst = true;
+                burstTimer = 180; // 3 seconds at 60fps
+
+                // Convert hazards to pickups
+                for (let h of hazards) {
+                    if (h.active && random() > 0.5) {
+                        collectibles.push(new StarShard(h.x, h.y));
+                    }
+                }
+
+                // Unlock mechanics
+                if (currentConstellation >= 2) gravityOrbs = true;
+                if (currentConstellation >= 3) nebulaGlow = true;
+                if (currentConstellation >= 1) audioLayers = 2;
+            }
+
+            // Update constellation display
+            document.getElementById('constellation').textContent = CONSTELLATIONS[currentConstellation].name;
+            let nextThreshold = currentConstellation < CONSTELLATIONS.length - 1 ? 
+                CONSTELLATIONS[currentConstellation + 1].threshold : 10000;
+            let remaining = Math.max(0, nextThreshold - score);
+            document.getElementById('progress').textContent = remaining > 0 ? 
+                Math.floor(remaining) + ' pts to next' : 'MAX LEVEL!';
+        }
+
+        function drawCompletionBurst() {
+            push();
+            noStroke();
+            let alpha = map(burstTimer, 180, 0, 255, 0);
+
+            // Screen flash
+            fill(255, 255, 200, alpha * 0.3);
+            rect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            // Radial burst
+            translate(GAME_WIDTH/2, GAME_HEIGHT/2);
+            for (let i = 0; i < 8; i++) {
+                rotate(PI/4);
+                fill(PALETTE.gold, alpha);
+                rect(0, -5, 100 + (180 - burstTimer), 10);
+            }
+            pop();
+        }
+
+        function drawUI() {
+            // Luster meter bar
+            push();
+            stroke(PALETTE.pink);
+            strokeWeight(2);
+            noFill();
+            rect(10, 70, 100, 10);
+
+            fill(PALETTE.pink);
+            noStroke();
+            rect(12, 72, map(aria.luster, 0, 100, 0, 96), 6);
+            pop();
+        }
+
+        function drawGameOver() {
+            push();
+            fill(0, 0, 0, 200);
+            rect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            fill(PALETTE.pink);
+            textAlign(CENTER, CENTER);
+            textSize(32);
+            text('GAME OVER', GAME_WIDTH/2, GAME_HEIGHT/2 - 30);
+
+            fill(255);
+            textSize(16);
+            text('The Darkness consumed you...', GAME_WIDTH/2, GAME_HEIGHT/2 + 10);
+            text('Press R to restart', GAME_WIDTH/2, GAME_HEIGHT/2 + 40);
+            pop();
+        }
+
+        function drawWin() {
+            push();
+            fill(0, 0, 0, 200);
+            rect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            fill(PALETTE.gold);
+            textAlign(CENTER, CENTER);
+            textSize(32);
+            text('THE ARIA COMPLETE!', GAME_WIDTH/2, GAME_HEIGHT/2 - 40);
+
+            fill(PALETTE.pink);
+            textSize(20);
+            text('You have ascended to the stars!', GAME_WIDTH/2, GAME_HEIGHT/2);
+
+            fill(255);
+            textSize(16);
+            text('Final Score: ' + Math.floor(score), GAME_WIDTH/2, GAME_HEIGHT/2 + 40);
+            text('Press R to play again', GAME_WIDTH/2, GAME_HEIGHT/2 + 70);
+            pop();
+        }
+
+        function keyPressed() {
+            if (key === ' ' || keyCode === UP_ARROW) {
+                if (gameState === 'playing') {
+                    aria.jump();
+                }
+            }
+            if (key === 'r' || key === 'R') {
+                if (gameState === 'gameover' || gameState === 'win') {
+                    resetGame();
+                }
+            }
+            if (keyCode === DOWN_ARROW) {
+                aria.ducking = true;
+            }
+            // Gravity orb toggle
+            if (key === 'g' || key === 'G') {
+                if (gravityOrbs) {
+                    aria.gravityReversed = !aria.gravityReversed;
+                }
+            }
+        }
+
+        function keyReleased() {
+            if (keyCode === DOWN_ARROW) {
+                aria.ducking = false;
+            }
+            if (key === ' ' || keyCode === UP_ARROW) {
+                aria.cutJump();
+            }
+        }
+
+        function resetGame() {
+            score = 0;
+            currentConstellation = 0;
+            gravityOrbs = false;
+            nebulaGlow = false;
+            audioLayers = 1;
+            completionBurst = false;
+            gameState = 'playing';
+            initGame();
+        }
+
+        // ==================== CLASSES ====================
+
+        class Aria {
+            constructor() {
+                this.x = 100;
+                this.y = 200;
+                this.vx = 0;
+                this.vy = 0;
+                this.width = 16;
+                this.height = 16;
+                this.grounded = false;
+                this.coyoteTimer = 0;
+                this.jumping = false;
+                this.ducking = false;
+                this.gravityReversed = false;
+                this.luster = 100;
+                this.starShards = 0;
+                this.state = 'running';
+                this.animFrame = 0;
+                this.invulnerable = 0;
+                this.facingRight = true;
+            }
+
+            update() {
+                // Input handling
+                this.vx = MOVE_SPEED; // Auto-run
+
+                if (keyIsDown(LEFT_ARROW)) {
+                    this.vx = -MOVE_SPEED;
+                    this.facingRight = false;
+                }
+                if (keyIsDown(RIGHT_ARROW)) {
+                    this.vx = MOVE_SPEED;
+                    this.facingRight = true;
+                }
+
+                // Physics
+                if (this.gravityReversed) {
+                    this.vy -= GRAVITY;
+                } else {
+                    this.vy += GRAVITY;
+                }
+
+                // Variable jump
+                if (this.jumping && !keyIsDown(UP_ARROW) && !keyIsDown(32)) {
+                    if (this.gravityReversed) {
+                        if (this.vy < -3) this.vy = -3;
+                    } else {
+                        if (this.vy > 3) this.vy = 3;
+                    }
+                }
+
+                // Apply velocity
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Platform collisions
+                this.grounded = false;
+                for (let p of platforms) {
+                    if (this.checkCollision(p)) {
+                        if (this.gravityReversed) {
+                            if (this.vy < 0 && this.y > p.y) {
+                                this.y = p.y + p.height + this.height/2;
+                                this.vy = 0;
+                                this.grounded = true;
+                                this.coyoteTimer = COYOTE_FRAMES;
+                            }
+                        } else {
+                            if (this.vy > 0 && this.y < p.y) {
+                                this.y = p.y - this.height/2;
+                                this.vy = 0;
+                                this.grounded = true;
+                                this.coyoteTimer = COYOTE_FRAMES;
+                            }
+                        }
+                    }
+                }
+
+                // Coyote time
+                if (!this.grounded) {
+                    this.coyoteTimer--;
+                }
+
+                // Luster decay
+                if (this.grounded) {
+                    this.luster = min(100, this.luster + 0.2);
+                } else {
+                    this.luster = max(0, this.luster - 0.05);
+                }
+
+                // State determination
+                this.updateState();
+
+                // Animation
+                this.animFrame++;
+
+                // Invulnerability
+                if (this.invulnerable > 0) this.invulnerable--;
+
+                // Score from distance
+                score = max(score, this.x / 5);
+            }
+
+            updateState() {
+                // Check for nearby hazards
+                let nearHazard = false;
+                for (let h of hazards) {
+                    if (h.active) {
+                        let d = dist(this.x, this.y, h.x, h.y);
+                        if (d < 40) {
+                            nearHazard = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (this.invulnerable > 0) {
+                    this.state = 'hit';
+                } else if (nearHazard) {
+                    this.state = 'shocked';
+                } else if (completionBurst) {
+                    this.state = 'celebrate';
+                } else {
+                    this.state = 'running';
+                }
+            }
+
+            jump() {
+                if (this.coyoteTimer > 0) {
+                    this.vy = this.gravityReversed ? -JUMP_FORCE : JUMP_FORCE;
+                    this.jumping = true;
+                    this.coyoteTimer = 0;
+                }
+            }
+
+            cutJump() {
+                this.jumping = false;
+            }
+
+            checkCollision(other) {
+                return (this.x + this.width/2 > other.x &&
+                        this.x - this.width/2 < other.x + other.width &&
+                        this.y + this.height/2 > other.y &&
+                        this.y - this.height/2 < other.y + other.height);
+            }
+
+            takeDamage() {
+                if (this.invulnerable <= 0) {
+                    this.invulnerable = 60;
+                    this.luster -= 20;
+                    this.vy = -5;
+                }
+            }
+
+            draw() {
+                push();
+                translate(this.x, this.y);
+
+                // Invulnerability flash
+                if (this.invulnerable > 0 && frameCount % 4 < 2) {
+                    pop();
+                    return;
+                }
+
+                // Draw Aria based on state
+                switch(this.state) {
+                    case 'running':
+                        this.drawRunning();
+                        break;
+                    case 'shocked':
+                        this.drawShocked();
+                        break;
+                    case 'hit':
+                        this.drawHit();
+                        break;
+                    case 'celebrate':
+                        this.drawCelebrate();
+                        break;
+                }
+
+                // Glow effect (dithered)
+                if (this.luster > 50) {
+                    this.drawGlow();
+                }
+
+                pop();
+            }
+
+            drawRunning() {
+                // 2-frame waddle animation
+                let waddle = sin(this.animFrame * 0.3) * 2;
+                let frame = Math.floor(this.animFrame / 8) % 2;
+
+                // Dress (pink)
+                fill(PALETTE.pink);
+                noStroke();
+                rect(-6, -4 + waddle * 0.5, 12, 10);
+
+                // Dress trail
+                fill(PALETTE.pink);
+                rect(this.facingRight ? -10 : 2, -2 + waddle * 0.5, 4, 6);
+
+                // Head
+                fill(PALETTE.lightBrown);
+                rect(-4, -12 + waddle, 8, 8);
+
+                // Hair/Crown
+                fill(PALETTE.gold);
+                rect(-5, -14 + waddle, 10, 3);
+
+                // Eyes
+                fill(0);
+                rect(this.facingRight ? 1 : -3, -10 + waddle, 2, 2);
+
+                // Legs (animated)
+                fill(PALETTE.lightBrown);
+                if (frame === 0) {
+                    rect(-3, 6 + waddle, 2, 4);
+                    rect(1, 6 - waddle, 2, 4);
+                } else {
+                    rect(-3, 6 - waddle, 2, 4);
+                    rect(1, 6 + waddle, 2, 4);
+                }
+            }
+
+            drawShocked() {
+                // Wide eyes + sweat bead
+                fill(PALETTE.pink);
+                rect(-6, -4, 12, 10);
+                rect(-10, -2, 4, 6); // Dress trail
+
+                fill(PALETTE.lightBrown);
+                rect(-4, -12, 8, 8);
+
+                fill(PALETTE.gold);
+                rect(-5, -14, 10, 3);
+
+                // Wide eyes
+                fill(255);
+                rect(-4, -10, 3, 3);
+                rect(1, -10, 3, 3);
+                fill(0);
+                rect(-3, -9, 1, 1);
+                rect(2, -9, 1, 1);
+
+                // Sweat bead
+                fill(PALETTE.silver);
+                rect(5, -12, 2, 2);
+
+                fill(PALETTE.lightBrown);
+                rect(-3, 6, 2, 4);
+                rect(1, 6, 2, 4);
+            }
+
+            drawHit() {
+                // Wince + stars circling
+                fill(PALETTE.pink);
+                rect(-6, -4, 12, 10);
+
+                fill(PALETTE.lightBrown);
+                rect(-4, -12, 8, 8);
+
+                // Wince eyes (> <)
+                stroke(0);
+                strokeWeight(1);
+                line(-4, -9, -1, -7);
+                line(-1, -9, -4, -7);
+                line(1, -9, 4, -7);
+                line(4, -9, 1, -7);
+
+                // Circling stars
+                noStroke();
+                fill(PALETTE.gold);
+                for (let i = 0; i < 3; i++) {
+                    let angle = this.animFrame * 0.2 + i * TWO_PI / 3;
+                    let sx = cos(angle) * 12;
+                    let sy = sin(angle) * 8 - 8;
+                    rect(sx - 1, sy - 1, 2, 2);
+                }
+            }
+
+            drawCelebrate() {
+                // Mid-run twirl + shimmer
+                push();
+                rotate(this.animFrame * 0.3);
+
+                fill(PALETTE.pink);
+                noStroke();
+                rect(-6, -4, 12, 10);
+
+                fill(PALETTE.lightBrown);
+                rect(-4, -12, 8, 8);
+
+                fill(PALETTE.gold);
+                rect(-5, -14, 10, 3);
+
+                fill(0);
+                rect(-1, -10, 2, 2);
+
+                pop();
+
+                // Shimmer particles
+                fill(255, 255, 200, 150);
+                for (let i = 0; i < 4; i++) {
+                    let angle = this.animFrame * 0.1 + i * PI / 2;
+                    rect(cos(angle) * 15 - 1, sin(angle) * 15 - 1, 2, 2);
+                }
+            }
+
+            drawGlow() {
+                // Dithered glow effect
+                noStroke();
+                let glowAlpha = map(this.luster, 50, 100, 50, 100);
+                fill(PALETTE.pink, glowAlpha);
+                rect(-10, -16, 20, 4);
+                rect(-10, 12, 20, 4);
+                rect(-12, -14, 4, 28);
+                rect(8, -14, 4, 28);
+            }
+        }
+
+        class Platform {
+            constructor(x, y, w, h) {
+                this.x = x;
+                this.y = y;
+                this.width = w;
+                this.height = h;
+            }
+
+            draw() {
+                fill(PALETTE.silver);
+                stroke(PALETTE.white);
+                strokeWeight(1);
+                rect(this.x, this.y, this.width, this.height);
+
+                // Pixel detail
+                fill(PALETTE.white);
+                noStroke();
+                rect(this.x + 2, this.y + 2, this.width - 4, 2);
+            }
+        }
+
+        class Darkness {
+            constructor() {
+                this.x = -200;
+                this.speed = 2;
+            }
+
+            update() {
+                // Speed increases as luster decreases
+                let lusterFactor = map(aria.luster, 0, 100, 1.4, 1);
+                this.x += this.speed * lusterFactor;
+
+                // Keep up with Aria minimally
+                if (this.x < aria.x - 300) {
+                    this.x = aria.x - 300;
+                }
+            }
+
+            draw(camX) {
+                push();
+                fill(0, 0, 0, 240);
+                noStroke();
+
+                // Main darkness body
+                let visibleWidth = this.x - camX + 50;
+                if (visibleWidth > 0) {
+                    rect(camX - 50, 0, visibleWidth, GAME_HEIGHT);
+
+                    // Eroding edge effect
+                    for (let y = 0; y < GAME_HEIGHT; y += 8) {
+                        let noise = sin(y * 0.1 + frameCount * 0.05) * 10;
+                        fill(0, 0, 0, 200);
+                        rect(this.x + noise, y, 20, 8);
+                    }
+                }
+                pop();
+            }
+        }
+
+        class ShootingStar {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.startX = x;
+                this.vx = -3;
+                this.vy = 2;
+                this.active = true;
+                this.warning = 60;
+            }
+
+            update() {
+                if (this.warning > 0) {
+                    this.warning--;
+                } else {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                }
+
+                // Reset if off screen
+                if (this.x < aria.x - 400) {
+                    this.x = aria.x + random(400, 800);
+                    this.y = random(50, 300);
+                    this.warning = 60;
+                }
+
+                // Check collision with Aria
+                if (this.active && this.warning <= 0) {
+                    let d = dist(this.x, this.y, aria.x, aria.y);
+                    if (d < 15) {
+                        aria.takeDamage();
+                        this.active = false;
+                    }
+                }
+
+                // Completion burst makes inactive
+                if (completionBurst) {
+                    this.active = false;
+                }
+            }
+
+            draw() {
+                if (!this.active) return;
+
+                push();
+                if (this.warning > 0) {
+                    // Edge warning sparkle
+                    fill(PALETTE.gold, map(this.warning, 60, 0, 50, 255));
+                    rect(this.x - 2, this.y - 2, 4, 4);
+                } else {
+                    // Shooting star trail
+                    stroke(PALETTE.white);
+                    strokeWeight(2);
+                    line(this.x, this.y, this.x + 15, this.y - 10);
+
+                    fill(PALETTE.white);
+                    noStroke();
+                    rect(this.x - 2, this.y - 2, 4, 4);
+                }
+                pop();
+            }
+        }
+
+        class NebulaPool {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 60;
+                this.height = 20;
+                this.active = true;
+            }
+
+            update() {
+                // Check collision
+                if (this.active) {
+                    if (aria.x > this.x && aria.x < this.x + this.width &&
+                        aria.y > this.y - 10 && aria.y < this.y + 10) {
+                        aria.vy *= 0.5; // Reduce jump height
+                        aria.vx *= 0.7; // Slow movement
+                        aria.luster -= 0.5;
+                    }
+                }
+            }
+
+            draw() {
+                push();
+                let glow = nebulaGlow ? 255 : 150;
+                fill(100, 50, 150, glow);
+                noStroke();
+
+                // Animated nebula
+                for (let i = 0; i < 5; i++) {
+                    let offset = sin(frameCount * 0.05 + i) * 5;
+                    ellipse(this.x + i * 12 + offset, this.y, 15, 8);
+                }
+                pop();
+            }
+        }
+
+        class CometTail {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 100;
+                this.height = 8;
+                this.active = true;
+                this.timer = 0;
+            }
+
+            update() {
+                this.timer++;
+                if (this.timer > 180) {
+                    this.x = aria.x + random(300, 600);
+                    this.y = random(100, 350);
+                    this.timer = 0;
+                }
+
+                // Check collision
+                if (this.active) {
+                    if (aria.x > this.x && aria.x < this.x + this.width &&
+                        aria.y > this.y - 5 && aria.y < this.y + this.height + 5 &&
+                        !aria.ducking) {
+                        aria.takeDamage();
+                    }
+                }
+            }
+
+            draw() {
+                push();
+                stroke(PALETTE.silver);
+                strokeWeight(this.height);
+                line(this.x, this.y, this.x + this.width, this.y);
+
+                // Warning pulse
+                fill(255, 0, 0, sin(frameCount * 0.1) * 50 + 50);
+                noStroke();
+                rect(this.x, this.y - 10, this.width, 4);
+                pop();
+            }
+        }
+
+        class SequenceBlock {
+            constructor(x, y, sequence) {
+                this.x = x;
+                this.y = y;
+                this.width = 24;
+                this.height = 24;
+                this.sequence = sequence; // 0, 1, 2 for . .. ...
+                this.hit = false;
+                this.dots = ['.', '..', '...'][sequence];
+            }
+
+            update() {
+                // Check collision with Aria (from below)
+                if (!this.hit) {
+                    if (abs(aria.x - this.x) < 15 && 
+                        abs(aria.y - (this.y + this.height/2 + 10)) < 10 &&
+                        aria.vy < 0) {
+                        this.hit = true;
+                        score += 50;
+                        aria.vy = 2; // Bounce down
+
+                        // Light up background stars faster
+                        for (let s of stars) {
+                            if (!s.connected && random() > 0.7) {
+                                s.connected = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            draw() {
+                push();
+                if (this.hit) {
+                    fill(PALETTE.gold);
+                } else {
+                    fill(PALETTE.pink);
+                }
+                stroke(PALETTE.white);
+                strokeWeight(2);
+                rect(this.x - 12, this.y - 12, 24, 24);
+
+                // Sequence dots
+                fill(this.hit ? 0 : 255);
+                noStroke();
+                textAlign(CENTER, CENTER);
+                textSize(10);
+                text(this.dots, this.x, this.y);
+                pop();
+            }
+        }
+
+        class EchoBlock {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 24;
+                this.height = 24;
+                this.echoY = y;
+                this.inSocket = false;
+            }
+
+            update() {
+                // Echo follows Aria's jump height
+                if (aria.jumping) {
+                    this.echoY = 50 + (350 - aria.y) * 0.5;
+                }
+
+                // Check if in ceiling socket
+                if (this.echoY < 70 && !this.inSocket) {
+                    this.inSocket = true;
+                    // Clear shooting stars
+                    for (let h of hazards) {
+                        if (h instanceof ShootingStar) {
+                            h.active = false;
+                        }
+                    }
+                    score += 100;
+                }
+            }
+
+            draw() {
+                push();
+                fill(PALETTE.lightBrown);
+                stroke(PALETTE.white);
+                rect(this.x - 12, this.y - 12, 24, 24);
+
+                // Echo visualization
+                fill(PALETTE.silver, 150);
+                rect(this.x - 8, this.echoY - 8, 16, 16);
+
+                // Socket
+                fill(PALETTE.navy);
+                rect(this.x - 15, 50, 30, 20);
+                pop();
+            }
+        }
+
+        class BlackHoleBlock {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 32;
+                this.height = 32;
+                this.opened = false;
+            }
+
+            update() {
+                // Suction radius
+                let d = dist(aria.x, aria.y, this.x, this.y);
+                if (d < 80 && !this.opened) {
+                    // Pull Aria in
+                    aria.x += (this.x - aria.x) * 0.02;
+                    aria.y += (this.y - aria.y) * 0.02;
+                    aria.vx *= 0.9;
+                    aria.vy *= 0.9;
+
+                    if (d < 20) {
+                        this.opened = true;
+                        aria.starShards += 1;
+                        score += 200;
+                    }
+                }
+            }
+
+            draw() {
+                push();
+                // Suction effect
+                noFill();
+                stroke(100, 0, 100, 100);
+                for (let r = 20; r < 80; r += 10) {
+                    ellipse(this.x, this.y, r, r);
+                }
+
+                // Block
+                fill(this.opened ? PALETTE.gold : 0);
+                stroke(PALETTE.pink);
+                strokeWeight(2);
+                rect(this.x - 16, this.y - 16, 32, 32);
+
+                // Question mark
+                if (!this.opened) {
+                    fill(PALETTE.pink);
+                    noStroke();
+                    textAlign(CENTER, CENTER);
+                    textSize(16);
+                    text('?', this.x, this.y);
+                }
+                pop();
+            }
+        }
+
+        class StarShard {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.collected = false;
+                this.float = random(TWO_PI);
+            }
+
+            update() {
+                if (!this.collected) {
+                    let d = dist(aria.x, aria.y, this.x, this.y);
+                    if (d < 20) {
+                        this.collected = true;
+                        aria.starShards += 1;
+                        score += 50;
+                        aria.luster = min(100, aria.luster + 10);
+                    }
+                }
+                this.float += 0.05;
+            }
+
+            draw() {
+                if (this.collected) return;
+
+                push();
+                translate(this.x, this.y + sin(this.float) * 3);
+                fill(PALETTE.gold);
+                noStroke();
+
+                // Star shape
+                beginShape();
+                for (let i = 0; i < 5; i++) {
+                    let angle = -PI/2 + i * TWO_PI / 5;
+                    let x1 = cos(angle) * 6;
+                    let y1 = sin(angle) * 6;
+                    vertex(x1, y1);
+                    angle += PI / 5;
+                    let x2 = cos(angle) * 3;
+                    let y2 = sin(angle) * 3;
+                    vertex(x2, y2);
+                }
+                endShape(CLOSE);
+                pop();
+            }
+        }
+    </script>
+</body>
+</html>
